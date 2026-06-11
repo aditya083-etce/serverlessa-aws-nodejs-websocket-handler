@@ -1,0 +1,64 @@
+service: websocket-awsnodejs-gw
+configValidationMode: off
+
+frameworkVersion: "3"
+
+plugins:
+  - serverless-plugin-typescript
+  - serverless-dotenv-plugin
+
+provider:
+  name: aws
+  runtime: nodejs24.x
+  region: ap-south-1
+  stage: ${opt:stage, 'dev'}
+  iam:
+    role:
+      statements:
+        - Effect: "Allow"
+          Action:
+            - "dynamodb:PutItem"
+            - "dynamodb:DeleteItem"
+            - "dynamodb:Scan"
+          Resource:
+            - {"Fn::GetAtt": ["ClientsTable", "Arn"]}
+  environment:
+    WS_API_KEY: ${env.WS_API_KEY}
+    CLIENTS_TABLE_NAME: ${self:provider.stage}WSClients
+    WSSAPIGATEWAYENDPOINT:
+      Fn::Join:
+        - ""
+        - - "https://"
+          - Ref: WebsocketsApi
+          - ".execute-api."
+          - Ref: AWS::Region
+          - ".amazonaws.com/${self:provider.stage}"
+
+functions:
+  websocketRouteHandler:
+    handler: src/handlers.websocketRouteHandler
+    events:
+      - websocket:
+           route: $connect
+      - websocket:
+           route: $disconnect
+      - websocket:
+           route: msg
+      - websocket:
+           route: $default
+
+resources:
+  Resources:
+    ClientsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.CLIENTS_TABLE_NAME}
+        ProvisionedThroughput:
+          ReadCapacityUnits: 1
+          WriteCapacityUnits: 1
+        AttributeDefinitions:
+          - AttributeName: connectionId
+            AttributeType: S
+        KeySchema:
+          - AttributeName: connectionId
+            KeyType: HASH
